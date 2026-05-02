@@ -7,15 +7,16 @@ class Settings(BaseSettings):
 
     photon_project_id: str = ""
     photon_project_secret: str = ""
-    photon_api_base: str = "https://api.photon.codes"
+    photon_api_base: str = "https://spectrum.photon.codes"
     photon_from_number: str = ""
+    bridge_url: str = "http://127.0.0.1:8001"
 
     gmi_api_key: str = ""
     gmi_api_base: str = "https://api.gmi-serving.com/v1"
     gmi_video_base: str = "https://console.gmicloud.ai/api/v1/ie/requestqueue/apikey"
-    gmi_vision_model: str = "Qwen/Qwen2-VL-7B-Instruct"
-    gmi_chat_model: str = "deepseek-ai/DeepSeek-R1"
-    pixverse_model_id: str = "PixVerse-V4"
+    gmi_vision_model: str = "openai/gpt-4o-mini"
+    gmi_chat_model: str = "openai/gpt-4o-mini"
+    pixverse_model_id: str = "pixverse-v5.6-t2v"
     pixverse_duration_seconds: int = 5
     pixverse_aspect_ratio: str = "9:16"
 

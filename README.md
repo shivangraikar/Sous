@@ -5,7 +5,7 @@ An SMS-based AI sous chef. The whole product is a phone number: text it a fridge
 ## Stack
 
 - **FastAPI** (Python 3.11) — webhook receiver + background workers
-- **Photon / Spectrum** — SMS / iMessage / RCS gateway
+- **Photon / Spectrum** — iMessage gateway (via Spectrum-TS SDK in a Node sidecar; see `bridge/`)
 - **GMI Cloud** — OpenAI-compatible LLM + vision (chat completions)
 - **PixVerse** — recipe beauty-shot videos (via GMI Cloud's request-queue API)
 - **HydraDB** — persistent per-user pantry, prefs, recipes
@@ -70,16 +70,21 @@ seed_demo.py         # pre-load demo user/pantry; print fridge sha256
 demo.md              # 60-second judge-facing demo flow
 ```
 
-## Run locally
+## Run locally (two processes)
 
 ```bash
+# 1. Python app
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env  # fill in real credentials
-uvicorn app.main:app --reload --port 8000
+PYTHONPATH=. uvicorn app.main:app --reload --port 8000
+
+# 2. Spectrum-TS bridge (separate terminal — keeps the same .env)
+cd bridge && npm install && \
+PHOTON_PROJECT_ID=... PHOTON_PROJECT_SECRET=... node index.mjs
 ```
 
-Expose to Photon webhooks during dev with `ngrok http 8000` and set the resulting URL as the inbound webhook in your Photon project.
+The bridge subscribes to the Photon iMessage stream via Spectrum-TS, POSTs every inbound message to `http://127.0.0.1:8000/webhooks/photon-inbound`, and exposes `POST /send` + `POST /send_media` so the Python app's outbound calls go through the same Spectrum client. Add a user (name + email + phone) in the Photon dashboard to start receiving their iMessages.
 
 ## Env
 

@@ -37,7 +37,7 @@ async def photon_inbound(request: Request, bg: BackgroundTasks) -> dict[str, str
     if msg is None:
         log_event(f"unparseable webhook: {payload!r}")
         return {"status": "ignored"}
-    log_inbound(msg.from_number, msg.body, len(msg.media_urls))
+    log_inbound(msg.from_number, msg.body, len(msg.media_urls) + len(msg.media_blobs))
     bg.add_task(_handle, msg)
     return {"status": "accepted"}
 
@@ -45,7 +45,7 @@ async def photon_inbound(request: Request, bg: BackgroundTasks) -> dict[str, str
 async def _handle(msg: messaging.InboundMessage) -> None:
     st = state.get(msg.from_number)
 
-    if msg.media_urls:
+    if msg.media_urls or msg.media_blobs:
         await messaging.send_text(msg.from_number, "👀 looking at your fridge...")
         await _ingest_photos(msg)
         st.stage = state.Stage.ONBOARDED
@@ -185,13 +185,18 @@ async def _matcha(phone: str) -> None:
 
 async def _ingest_photos(msg: messaging.InboundMessage) -> None:
     all_items: list[dict] = []
+    sources: list[tuple[bytes, str]] = list(msg.media_blobs)
     for url in msg.media_urls:
         try:
-            blob = await messaging.download_media(url)
-            items = await vision.extract_pantry(blob)
+            sources.append((await messaging.download_media(url), "image/jpeg"))
+        except Exception as e:
+            log_event(f"download failed for {url}: {e!r}")
+    for blob, mime in sources:
+        try:
+            items = await vision.extract_pantry(blob, mime=mime)
             all_items.extend(items)
         except Exception as e:
-            log_event(f"vision/download failed for {url}: {e!r}")
+            log_event(f"vision failed: {e!r}")
 
     if not all_items:
         await messaging.send_text(

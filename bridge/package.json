@@ -1,0 +1,17 @@
+{
+  "name": "sous-spectrum-bridge",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Tiny Node sidecar: bridges Spectrum-TS iMessage <-> Sous FastAPI",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "dependencies": {
+    "spectrum-ts": "*",
+    "express": "^4.21.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
