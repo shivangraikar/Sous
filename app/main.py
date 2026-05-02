@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 from fastapi import BackgroundTasks, FastAPI, Request
+from openai import AsyncOpenAI
 
-from . import memory, messaging, state, vision
+from . import intent, memory, messaging, recipes, state, vision
 from .config import get_settings
 from .logging_utils import log_event, log_inbound, setup_logging
 
 
 setup_logging(get_settings().log_level)
-app = FastAPI(title="Sous", version="0.2.0")
+app = FastAPI(title="Sous", version="0.3.0")
 
 
 @app.get("/healthz")
@@ -37,6 +38,10 @@ async def _handle(msg: messaging.InboundMessage) -> None:
         st.stage = state.Stage.ONBOARDED
         return
 
+    body = (msg.body or "").strip()
+    if st.stage is state.Stage.NEW and not body:
+        return
+
     if st.stage is state.Stage.NEW:
         st.stage = state.Stage.ONBOARDED
         await messaging.send_text(
@@ -46,8 +51,95 @@ async def _handle(msg: messaging.InboundMessage) -> None:
         )
         return
 
-    # Milestone 3 will replace this with intent routing.
-    await messaging.send_text(msg.from_number, f"echo: {msg.body}")
+    decision = await intent.classify(body, has_active_suggestions=bool(st.last_suggestions))
+    log_event(f"intent: {decision.tool} args={decision.args}")
+    await _dispatch(msg, decision)
+
+
+async def _dispatch(msg: messaging.InboundMessage, decision: intent.Intent) -> None:
+    phone = msg.from_number
+    st = state.get(phone)
+
+    if decision.tool == "suggest_recipes":
+        if not memory.get_pantry(phone):
+            await messaging.send_text(phone, "Send me a fridge photo first and I'll suggest 3 recipes 📸")
+            return
+        await messaging.send_text(phone, "🧑‍🍳 thinking up 3 ideas...")
+        rs = await recipes.suggest(phone)
+        st.last_suggestions = rs
+        st.stage = state.Stage.AWAITING_PICK
+        await messaging.send_text(phone, recipes.format_suggestions(rs))
+        return
+
+    if decision.tool == "pick_recipe":
+        idx = int(decision.args.get("index", 0)) - 1
+        if not (0 <= idx < len(st.last_suggestions)):
+            await messaging.send_text(phone, "Pick 1, 2, or 3 from the list above 🙂")
+            return
+        st.active_recipe = st.last_suggestions[idx]
+        st.stage = state.Stage.COOKING
+        memory.add_recipe(phone, st.active_recipe)
+        # M4 will add a PixVerse video here. For now, send the steps inline.
+        await messaging.send_text(phone, recipes.format_recipe(st.active_recipe))
+        return
+
+    if decision.tool == "cooking_assist":
+        await _cooking_assist(phone, decision.args.get("question") or msg.body)
+        return
+
+    if decision.tool == "set_prefs":
+        memory.set_prefs(
+            phone,
+            allergies=decision.args.get("allergies"),
+            dietary=decision.args.get("dietary"),
+            skill_level=decision.args.get("skill_level"),
+        )
+        await messaging.send_text(phone, "Got it — noted for next suggestions 👍")
+        return
+
+    if decision.tool == "intake_pantry_photo":
+        await messaging.send_text(phone, "Send me a fridge photo and I'll take it from there 📸")
+        return
+
+    if decision.tool == "log_rating":
+        rating = int(decision.args.get("rating", 0))
+        await messaging.send_text(phone, f"Logged {rating}/5 — thanks for the feedback! ⭐")
+        return
+
+    if decision.tool == "easter_egg_matcha":
+        # M5 wires the cached PixVerse matcha video; for now, a one-liner stub.
+        await messaging.send_text(phone, "🍵 matcha mode acknowledged — video coming in M5.")
+        return
+
+    await messaging.send_text(phone, "Hmm, didn't catch that. Try 'what should I cook'?")
+
+
+async def _cooking_assist(phone: str, question: str) -> None:
+    st = state.get(phone)
+    if not st.active_recipe:
+        await messaging.send_text(phone, "Pick a recipe first and I'll guide you through it 🍳")
+        return
+    s = get_settings()
+    client = AsyncOpenAI(api_key=s.gmi_api_key, base_url=s.gmi_api_base)
+    sys = (
+        "You are Sous, mid-cook. Answer the question briefly (1-2 short SMS lines). "
+        "Use the recipe context. If asked for the next step, give exactly the next "
+        "uncompleted step. Friendly, no fluff."
+    )
+    recipe = st.active_recipe
+    ctx = (
+        f"Recipe: {recipe.get('name')}\n"
+        f"Steps:\n" + "\n".join(f"{i+1}. {s_}" for i, s_ in enumerate(recipe.get("full_steps", [])))
+    )
+    resp = await client.chat.completions.create(
+        model=s.gmi_chat_model,
+        messages=[
+            {"role": "system", "content": sys},
+            {"role": "user", "content": f"{ctx}\n\nQUESTION: {question}"},
+        ],
+        temperature=0.4,
+    )
+    await messaging.send_text(phone, (resp.choices[0].message.content or "").strip())
 
 
 async def _ingest_photos(msg: messaging.InboundMessage) -> None:
