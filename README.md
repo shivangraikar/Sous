@@ -2,6 +2,12 @@
 
 An iMessage-based AI sous chef. The whole product is a phone number: text it a photo of your **grocery receipt**, it stocks your pantry with per-item expiry dates (LLM-estimated), suggests recipes that prioritize what's about to go bad, and texts back an AI-generated video of the finished dish. Persistent memory across sessions — it remembers your allergies, your purchases, every recipe you've cooked, and what you said yesterday. A daily 9am job nags you about items going off.
 
+## Demo
+
+📹 **Watch it run end-to-end:** [`https://drive.google.com/file/d/1OhRKxS8wdGCeXlPzSV1oe-ksM-7pBClR/view?usp=sharing`](https://drive.google.com/file/d/1OhRKxS8wdGCeXlPzSV1oe-ksM-7pBClR/view?usp=sharing)
+
+Real iMessage round-trip: receipt photo in → pantry stocked with expiry dates → freshness-first recipe suggestions → AI-generated dish video back as MMS.
+
 ## Stack
 
 - **FastAPI** (Python 3.11) — webhook receiver + background workers + intent dispatch
