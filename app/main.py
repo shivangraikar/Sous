@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import BackgroundTasks, FastAPI, Request
 from openai import AsyncOpenAI
 
-from . import intent, memory, messaging, recipes, state, vision
+from . import intent, memory, messaging, recipes, state, video, vision
 from .config import get_settings
 from .logging_utils import log_event, log_inbound, setup_logging
 
@@ -79,8 +79,18 @@ async def _dispatch(msg: messaging.InboundMessage, decision: intent.Intent) -> N
         st.active_recipe = st.last_suggestions[idx]
         st.stage = state.Stage.COOKING
         memory.add_recipe(phone, st.active_recipe)
-        # M4 will add a PixVerse video here. For now, send the steps inline.
+        await messaging.send_text(phone, "🎬 plating it up — generating a quick video...")
         await messaging.send_text(phone, recipes.format_recipe(st.active_recipe))
+        try:
+            video_url = await video.generate_for_recipe(st.active_recipe)
+            await messaging.send_media(
+                phone,
+                f"Here's how it'll look 👇  ({st.active_recipe.get('name', '')})",
+                video_url,
+            )
+        except Exception as e:
+            log_event(f"video gen failed: {e!r}")
+            await messaging.send_text(phone, "(couldn't render the video this time — steps above are good to go)")
         return
 
     if decision.tool == "cooking_assist":
