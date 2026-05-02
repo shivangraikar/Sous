@@ -1,15 +1,28 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import BackgroundTasks, FastAPI, Request
 from openai import AsyncOpenAI
 
-from . import intent, memory, messaging, recipes, state, video, vision
+from . import intent, memory, messaging, recipes, scheduler, state, video, vision
 from .config import get_settings
 from .logging_utils import log_event, log_inbound, setup_logging
 
 
 setup_logging(get_settings().log_level)
-app = FastAPI(title="Sous", version="0.3.0")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    scheduler.start()
+    try:
+        yield
+    finally:
+        scheduler.shutdown()
+
+
+app = FastAPI(title="Sous", version="0.5.0", lifespan=lifespan)
 
 
 @app.get("/healthz")
@@ -117,8 +130,7 @@ async def _dispatch(msg: messaging.InboundMessage, decision: intent.Intent) -> N
         return
 
     if decision.tool == "easter_egg_matcha":
-        # M5 wires the cached PixVerse matcha video; for now, a one-liner stub.
-        await messaging.send_text(phone, "🍵 matcha mode acknowledged — video coming in M5.")
+        await _matcha(phone)
         return
 
     await messaging.send_text(phone, "Hmm, didn't catch that. Try 'what should I cook'?")
@@ -150,6 +162,25 @@ async def _cooking_assist(phone: str, question: str) -> None:
         temperature=0.4,
     )
     await messaging.send_text(phone, (resp.choices[0].message.content or "").strip())
+
+
+async def _matcha(phone: str) -> None:
+    s = get_settings()
+    await messaging.send_text(phone, "🍵 matcha mode 🥰 — pouring you some art...")
+    try:
+        if s.demo_mode and s.demo_video_url:
+            url = s.demo_video_url
+            log_event("matcha: DEMO_MODE shortcut")
+        else:
+            rid = await video.submit(
+                "Slow-motion overhead pour of matcha latte art forming a heart on "
+                "a ceramic cup, soft daylight, photorealistic, shallow depth of field."
+            )
+            url = await video.wait_for(rid)
+        await messaging.send_media(phone, "matcha. always matcha. 💚", url)
+    except Exception as e:
+        log_event(f"matcha video failed: {e!r}")
+        await messaging.send_text(phone, "matcha. always matcha. 💚")
 
 
 async def _ingest_photos(msg: messaging.InboundMessage) -> None:

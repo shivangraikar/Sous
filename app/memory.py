@@ -219,6 +219,15 @@ def recent_recipes(phone: str, n: int = 5) -> list[dict[str, Any]]:
 
 # ---------- pantry-aware: who's expiring soon ----------
 
+def all_user_phones() -> list[str]:
+    """List every sub-tenant id under our tenant — i.e. every onboarded phone."""
+    _ensure_tenant()
+    s = get_settings()
+    resp = client().tenant.get_sub_tenant_ids(tenant_id=s.hydradb_tenant_id)
+    ids = getattr(resp, "sub_tenant_ids", None) or getattr(resp, "ids", None) or []
+    return [str(i) for i in ids if i]
+
+
 def expiring_soon(phone: str, within_days: int = 3) -> list[dict[str, Any]]:
     cutoff = datetime.now(timezone.utc) + timedelta(days=within_days)
     out: list[dict[str, Any]] = []
