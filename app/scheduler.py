@@ -42,7 +42,7 @@ async def freshness_sweep() -> None:
 
     for phone in phones:
         try:
-            expiring = memory.expiring_soon(phone, within_days=3)
+            expiring = await memory.expiring_soon(phone, within_days=3)
         except Exception as e:
             log_event(f"scheduler: expiring_soon({phone[-4:]}) failed: {e!r}")
             continue

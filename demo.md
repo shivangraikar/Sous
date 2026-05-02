@@ -1,46 +1,83 @@
-# Sous — 60-second judge demo
+# Sous — judge demo (~90 seconds)
 
-**Setup (do once, before stepping on stage):**
+> The pitch in one line: _"Sous is a phone number. Text it your grocery receipt — it tracks expiry, suggests recipes that use up what's going off first, and texts back an AI-generated video of the dish."_
+
+---
+
+## Setup (do once, before stage time)
 
 ```bash
-# 1. Boot the app (Railway / Fly / local + ngrok).
-uvicorn app.main:app --port 8000
+# 1. venv + deps already installed.
+source .venv/bin/activate
 
-# 2. Pre-seed the demo user + fridge state.
-python seed_demo.py +1XXXYOURDEMOPHONE ./demo_fridge.jpg
-# Copy the printed DEMO_FRIDGE_HASH into .env, set DEMO_MODE=true,
-# set DEMO_VIDEO_URL to a pre-rendered PixVerse mp4.
+# 2. Two terminals, both running the whole demo.
+#    Terminal A:
+PYTHONPATH=. uvicorn app.main:app --port 8000 --reload
 
-# 3. Have the Photon project's webhook pointed at /webhooks/photon-inbound.
-# 4. Open a terminal showing `tail -f` of the app stdout. Pretty logs land here.
+#    Terminal B (after sourcing the env):
+cd bridge && set -a; source ../.env; set +a; node index.mjs
+
+# 3. Confirm the phone you'll demo from is added in the Photon dashboard
+#    (Project → Users) with name + email + phone.
+```
+
+**Optional (for the smoothest stage run):**
+
+```bash
+# Pre-render the showcase video so the pick step plays instantly.
+PYTHONPATH=. python seed_demo.py +1<your-phone> ./demo_receipt.jpg
+# Copy the printed DEMO_FRIDGE_HASH into .env, then:
+#   DEMO_MODE=true
+#   DEMO_VIDEO_URL=<a pre-generated PixVerse mp4 url>
 ```
 
 ---
 
-## On stage (60 seconds)
+## On stage (90 seconds)
 
-| t        | You do                                          | Sous replies                                                                    |
-|----------|-------------------------------------------------|---------------------------------------------------------------------------------|
-| 0:00     | Show the audience: "the entire product is a phone number." Hold up phone. | — |
-| 0:05     | Text the demo number: "hi"                      | 👋 onboarding greeting (instant)                                                 |
-| 0:10     | Send the demo fridge photo                       | 👀 looking at your fridge... → ✅ Got it: eggs, spinach, feta, ... (1–2 s, DEMO_MODE) |
-| 0:25     | Text: "what should I cook"                      | 🧑‍🍳 thinking... → 3 numbered ideas (notice spinach-first, freshness-aware)      |
-| 0:38     | Text: "1"                                        | 🎬 plating it up... → full numbered steps → MMS video of the dish (DEMO_MODE = instant) |
-| 0:52     | Text: "what temp for the pan?"                  | Brief, in-context cooking-assist reply (LLM with active recipe)                  |
-| 0:58     | Optional: text "matcha"                          | 🍵 matcha mode → cached matcha latte-art video                                   |
+| t    | You do                                                              | What lands on the phone                                                                                          | What's actually happening                                                                                                      |
+| ---- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 0:00 | Hold up your phone. _"The whole product is a phone number. Watch."_ | —                                                                                                                | —                                                                                                                              |
+| 0:05 | iMessage **+1 (857) 366-3829** with `hi`                            | `👋 I'm Sous, your pocket sous chef. Snap a photo of your latest grocery receipt...`                             | First contact, in-memory state initialized                                                                                     |
+| 0:12 | Send a real grocery receipt photo                                   | `🧾 reading your receipt...` then `🛒 Stocked: whole milk, eggs, spinach, ... I'll track expiry from today.`     | GMI vision → LLM batch shelf-life estimation → HydraDB upsert with `last_purchased_at=now`                                     |
+| 0:35 | `what's expiring?`                                                  | `⚠️ Use these soon: • spinach — expires May 5 • basil — expires May 6 ...`                                       | Reads pantry, filters by expiry ≤5d                                                                                            |
+| 0:48 | `cook`                                                              | `⚠️ Use soon: spinach (~2d left, bought May 2)` then 3 numbered recipes, each with `uses: 🔴 spinach (~2d)` tags | Pantry sorted by urgency, 🔴 USE FIRST tagged in the LLM prompt; recipes annotated post-hoc with which expiring items they use |
+| 1:00 | `1`                                                                 | `🎬 plating it up...` then full recipe steps then an MMS video of the finished dish                              | PixVerse v5.6-t2v call (~30-60s; DEMO_MODE shortcut < 5s)                                                                      |
+| 1:25 | (optional) `I used up the spinach`                                  | `✅ removed 1 from your pantry. RIP spinach.`                                                                    | Hydra delete by source_id                                                                                                      |
+| 1:30 | (optional) `matcha`                                                 | matcha latte-art video                                                                                           | Easter egg, cached video URL                                                                                                   |
 
-**Closing line:** "No app, no signup. Pantry, recipes, cooking help, and AI video — all in the texts you already send."
+**Closing line (10s):** _"It remembers everything across sessions — your prefs, your pantry, every recipe you've cooked. No app, no signup. Just the texts you already send."_
 
 ---
 
-## Backup demo paths
+## What to point at while it runs
 
-- **If video gen is slow / fails:** the steps reply still arrives; the bot apologizes and the demo flow continues.
-- **If Photon webhook drops:** `/healthz` returns 200; mention the architecture and walk through `tail -f` logs of any earlier round-trip.
-- **If HydraDB times out:** vision still parses; we can't suggest recipes without retrieval, but onboarding + photo intake + matcha all still work.
+1. **Terminal A** (uvicorn): `📥 / 📤` lines for every round-trip; `vision: receipt parsed -> N items`; `shelf_life: LLM estimated N/N items`; `hydra: upserted N pantry items (receipt)`; `summary: wrote one for ...`.
+2. **The `uses: 🔴 X (~2d)` tags** in the recipe reply — that's the freshness-first ranking visible to the user.
+3. **The `bought May 2` reference** — proves the bot remembers the purchase date, not just current state.
 
-## What to point at while running
+---
 
-1. The terminal: `📥` and `📤` lines show every round-trip.
-2. The diversity of channels — same phone number works across SMS, iMessage, RCS via Photon.
-3. The freshness-first prompt logic: spinach (score 4) drives the top suggestion.
+## What happens if something breaks
+
+- **Vision can't read the receipt:** bot replies _"try a flatter, well-lit shot"_. Send a clearer one or fall back to manual: text `I bought milk, eggs, spinach`. Hits the `record_purchase` intent and produces the same pantry state.
+- **PixVerse is slow / fails:** the recipe **steps still arrive**; the bot apologizes with one line. Demo continues.
+- **HydraDB ingestion lag (~3s):** wait the few seconds between the `🛒 Stocked` reply and `cook`. If you rush it, items may be missing.
+- **Bridge disconnects:** Ctrl-C and re-run `node index.mjs`. iMessage queues; nothing is lost.
+
+---
+
+## What's persistent vs. ephemeral
+
+| Persistent (HydraDB, survives restarts)           | Ephemeral (in-process, lost on restart)            |
+| ------------------------------------------------- | -------------------------------------------------- |
+| Pantry items + `last_purchased_at` + `est_expiry` | Active recipe / current pick                       |
+| User prefs (allergies, diet, skill)               | Last suggestions (regenerated on next `cook`)      |
+| Recipe history                                    | Stage machine (rebuilt from HydraDB on first turn) |
+| Conversation turns + rolling summaries            | —                                                  |
+
+---
+
+## One-liner architecture for the judges
+
+> _"Spectrum-TS sidecar streams iMessages → Python FastAPI runs vision (GMI/gpt-4o-mini) on receipts, LLM-estimates shelf life, persists everything to HydraDB sub-tenants per phone, surfaces the urgency-ranked pantry to the recipe LLM, and PixVerse generates the dish video. Zero frontend."_

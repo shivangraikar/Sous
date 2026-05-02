@@ -22,7 +22,53 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "intake_pantry_photo",
-            "description": "Tell the user we need a fridge or pantry photo before we can suggest anything.",
+            "description": "Tell the user to send a photo of their grocery receipt so we can stock their pantry.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "record_purchase",
+            "description": "User said they bought specific items (without sending a receipt photo). Use this to record the purchase so we can track expiry from today.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "qty_estimate": {"type": "string"},
+                            },
+                            "required": ["name"],
+                        },
+                    }
+                },
+                "required": ["items"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "mark_consumed",
+            "description": "User used up or threw out specific pantry items. Remove them from the pantry.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "items": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["items"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "whats_expiring",
+            "description": "User asked what's about to go bad / expire soon.",
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
@@ -121,6 +167,10 @@ _COOK_INTENT_RE = re.compile(
     r"\b(cook|make|recipe|recipes|dinner|lunch|breakfast|hungry|what should i)\b",
     re.IGNORECASE,
 )
+_EXPIRING_RE = re.compile(
+    r"\b(expir|going (off|bad)|going to go|use (up|first)|spoil|about to go)\b",
+    re.IGNORECASE,
+)
 
 
 def _client() -> AsyncOpenAI:
@@ -135,6 +185,8 @@ async def classify(body: str, has_active_suggestions: bool) -> Intent:
         m = _PICK_RE.match(body)
         if m:
             return Intent("pick_recipe", {"index": int(m.group(1))})
+    if _EXPIRING_RE.search(body):
+        return Intent("whats_expiring", {})
     if _COOK_INTENT_RE.search(body):
         return Intent("suggest_recipes", {})
 

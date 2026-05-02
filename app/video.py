@@ -43,9 +43,14 @@ async def submit(prompt: str) -> str:
         "model": s.pixverse_model_id,
         "payload": {
             "prompt": prompt,
-            "durationSeconds": str(s.pixverse_duration_seconds),
-            "aspectRatio": s.pixverse_aspect_ratio,
-            "negativePrompt": "blurry, low quality, distorted, text, watermark",
+            "negative_prompt": "blurry, low quality, distorted, text, watermark",
+            "duration": str(s.pixverse_duration_seconds),  # enum: "5" | "8" | "10"
+            "aspect_ratio": s.pixverse_aspect_ratio,
+            "quality": "1080p",
+            "style": "none",
+            "thinking_type": "auto",
+            "generate_audio_switch": False,
+            "generate_multi_clip_switch": False,
         },
     }
     async with httpx.AsyncClient(timeout=30.0) as c:
@@ -77,6 +82,12 @@ async def wait_for(request_id: str, *, timeout_s: int = 180, poll_s: float = 3.0
             if status in _DONE:
                 outcome = data.get("outcome") or (data.get("data") or {}).get("outcome") or {}
                 video_url = outcome.get("video_url") or outcome.get("videoUrl")
+                if not video_url:
+                    media = outcome.get("media_urls") or outcome.get("mediaUrls") or []
+                    if media and isinstance(media[0], dict):
+                        video_url = media[0].get("url")
+                    elif media and isinstance(media[0], str):
+                        video_url = media[0]
                 if not video_url:
                     raise RuntimeError(f"video succeeded but no url: {data!r}")
                 log_event(f"video: ready {request_id}")

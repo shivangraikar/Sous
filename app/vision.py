@@ -23,6 +23,20 @@ VISION_SYSTEM = (
 )
 
 
+RECEIPT_SYSTEM = (
+    "You are reading a grocery receipt. Return JSON only:\n"
+    '{ "items": [ { "name": str, "qty_estimate": str } ] }\n'
+    "Rules:\n"
+    "- name: clean human food name. Expand abbreviations (e.g. 'GV WHL MLK' -> "
+    "'whole milk', 'TLPA FILT' -> 'tilapia fillet'). Lowercase, no SKU codes.\n"
+    "- qty_estimate: what was bought (e.g. '1 gallon', '2 lb', '1 carton', '6 ct'). "
+    "If unknown, use '1'.\n"
+    "- skip non-food lines: tax, total, subtotal, discount, bag fee, deposits.\n"
+    "- if the photo isn't a grocery receipt or you can't read it, return "
+    '{ "items": [] }.'
+)
+
+
 def _client() -> AsyncOpenAI:
     s = get_settings()
     return AsyncOpenAI(api_key=s.gmi_api_key, base_url=s.gmi_api_base)
@@ -62,6 +76,40 @@ async def extract_pantry(image_bytes: bytes, mime: str = "image/jpeg") -> list[d
         parsed = json.loads(_extract_json_block(raw) or "{}")
     items = parsed.get("items") or []
     log_event(f"vision: extracted {len(items)} items")
+    return items
+
+
+async def extract_receipt(image_bytes: bytes, mime: str = "image/jpeg") -> list[dict[str, Any]]:
+    """Receipt → list of {name, qty_estimate}. No freshness/shelf-life from vision —
+    those come from the default shelf-life table since receipts don't show condition."""
+    s = get_settings()
+    if s.demo_mode and s.demo_fridge_hash and image_hash(image_bytes) == s.demo_fridge_hash:
+        log_event("vision: DEMO_MODE cache hit on receipt hash")
+        return [{"name": it["name"], "qty_estimate": it.get("qty_estimate", "1")} for it in DEMO_PANTRY]
+
+    data_url = f"data:{mime};base64,{base64.b64encode(image_bytes).decode()}"
+    resp = await _client().chat.completions.create(
+        model=s.gmi_vision_model,
+        messages=[
+            {"role": "system", "content": RECEIPT_SYSTEM},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Extract the line items from this receipt as JSON."},
+                    {"type": "image_url", "image_url": {"url": data_url}},
+                ],
+            },
+        ],
+        response_format={"type": "json_object"},
+        temperature=0.0,
+    )
+    raw = resp.choices[0].message.content or "{}"
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        parsed = json.loads(_extract_json_block(raw) or "{}")
+    items = parsed.get("items") or []
+    log_event(f"vision: receipt parsed -> {len(items)} items")
     return items
 
 
